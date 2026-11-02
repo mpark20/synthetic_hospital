@@ -241,6 +241,7 @@ class OpenAICompatibleAdapter(ModelAdapter):
             if resp.is_error:
                 # Trace failed requests too, so a rejected payload (e.g. 400 on an
                 # unsupported parameter) is visible instead of silently leaving no trace.
+                print(f"HTTP {resp.status_code}: {resp.text}")
                 record_call(adapter="openai_compatible", model_id=self.config.model_id,
                             request=payload, response_body=resp.text, text="",
                             input_tokens=0, output_tokens=0,

@@ -35,4 +35,4 @@ jobs/
 # Container artifacts
 *.tar
 *.sif
-sh-state/
+sh-state*

@@ -45,7 +45,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))    # for env_run (scripts/ is not a package)
 
-from env_run import run_episode, split_instances  # noqa: E402
+from scripts.env_run import run_episode, split_instances  # noqa: E402
 from eval.adapters import create_adapter  # noqa: E402
 from eval.config import MODEL_REGISTRY  # noqa: E402
 from eval.env_client import SyntheticHospitalEnv  # noqa: E402
@@ -100,7 +100,7 @@ def trajectory_stats(calls: list[tuple[int, int]], transcript: list[dict]) -> di
 
 
 def run_sample(env: SyntheticHospitalEnv, adapter, item: dict, sample: int, budget: int | None,
-               keep_transcript: bool, max_tokens: int | None = None) -> dict:
+               max_tokens: int | None = None) -> dict:
     """One rollout -> one compact record. Failures become records with `error` set."""
     rec = {"gt_id": item["gt_id"], "sample": sample, "difficulty": item.get("difficulty"),
            "patient_id": item.get("patient_id"), "max_tokens": max_tokens}
@@ -123,9 +123,8 @@ def run_sample(env: SyntheticHospitalEnv, adapter, item: dict, sample: int, budg
         "metrics": {k: metrics.get(k) for k in METRIC_KEYS},
         "seconds": round(time.monotonic() - t0, 1),
         **trajectory_stats(traced.calls, res["transcript"]),
+        "messages": res["transcript"],      # same format as env_run's traces (system, user, assistant, tool)
     }
-    if keep_transcript:
-        rec["transcript"] = res["transcript"]
     if not res["done"]:
         try:
             env.close()     # ran out of turns without submitting
@@ -138,7 +137,7 @@ def finished(path: str) -> set[tuple[int, int]]:
     done: set[tuple[int, int]] = set()
     if os.path.exists(path):
         for r in load(path):
-            if not r.get("error"):
+            if not r.get("error") and "messages" in r:
                 done.add((r["gt_id"], r["sample"]))
     return done
 
@@ -162,6 +161,13 @@ def load_exclude(path: str | None) -> set[int]:
         return set(json.load(f)["gt_ids"])
 
 
+def parse_shard(spec: str) -> tuple[int, int]:
+    i, n = (int(x) for x in spec.split("/"))
+    if not 0 <= i < n:
+        raise SystemExit(f"--shard {spec}: need 0 <= i < n")
+    return i, n
+
+
 def sample_all(args) -> None:
     cfg = MODEL_REGISTRY[args.model]
     cfg = dataclasses.replace(cfg, temperature=args.temperature,
@@ -178,6 +184,10 @@ def sample_all(args) -> None:
         print(f"excluded {n_all - len(items)} of {n_all} instances using {args.exclude}", flush=True)
     random.Random(args.seed).shuffle(items)
     items = items[:args.instances]
+    if args.shard:
+        i, n = parse_shard(args.shard)
+        items = items[i::n]     # whole instances, so each group of K samples stays in one shard
+        print(f"shard {i}/{n}: {len(items)} instances", flush=True)
     done = finished(args.out)
     todo = [(it, s) for it in items for s in range(args.samples) if (it["gt_id"], s) not in done]
     print(f"{len(items)} instances x {args.samples} samples; {len(done)} already in {args.out}, "
@@ -194,11 +204,11 @@ def sample_all(args) -> None:
         if not hasattr(local, "env"):       # one env client and one adapter per thread
             local.env = SyntheticHospitalEnv(args.base_url, scorer_token=args.token)
             local.adapter = create_adapter(cfg)
-        rec = run_sample(local.env, local.adapter, item, s, args.budget, args.keep_transcripts,
-                         max_tokens=cfg.max_tokens)
+        rec = run_sample(local.env, local.adapter, item, s, args.budget, max_tokens=cfg.max_tokens)
         with lock:
-            out.write(json.dumps(rec, default=str) + "\n")
-            out.flush()
+            if not rec.get("error"):        # errored rollouts aren't recorded, so a rerun retries them
+                out.write(json.dumps(rec, default=str) + "\n")
+                out.flush()
             counter["n"] += 1
             counter["err"] += bool(rec.get("error"))
             print(f"[{counter['n']}/{len(todo)}] gt_id={rec['gt_id']} s={s} "
@@ -288,39 +298,38 @@ def trajectory_report(ok: list[dict]) -> None:
 
 
 def analyze(recs: list[dict], min_range: float, prompts_per_step: int) -> None:
-    ok = [r for r in recs if not r.get("error")]
-    print(f"{len(recs)} rollouts, {len(recs) - len(ok)} errored (excluded below)")
-    if not ok:
+    print(f"{len(recs)} rollouts, {len(recs) - len(recs)} errored (excluded below)")
+    if not recs:
         return
-    rw = np.array([r["reward"] for r in ok])
+    rw = np.array([r["reward"] for r in recs])
     print(f"\nREWARD  mean {rw.mean():.3f}  median {np.median(rw):.3f}  std {rw.std():.3f}  "
           f"==0: {(rw == 0).mean():.1%}  >=0.99: {(rw >= 0.99).mean():.1%}")
     hist(rw)
 
     print("\nBEHAVIOUR")
-    done = np.array([bool(r["done"]) for r in ok])
-    steps = np.array([r["steps"] for r in ok])
-    exhausted = np.array([r["steps"] >= r["budget"] for r in ok])
+    done = np.array([bool(r["done"]) for r in recs])
+    steps = np.array([r["steps"] for r in recs])
+    exhausted = np.array([r["steps"] >= r["budget"] for r in recs])
     print(f"  submitted before running out of turns: {done.mean():.1%}   hit the action budget: {exhausted.mean():.1%}")
     print(f"  steps mean {steps.mean():.1f} median {np.median(steps):.0f} max {steps.max()}   "
-          f"nudges/episode {np.mean([r['nudges'] for r in ok]):.2f}   "
-          f"malformed tool calls: {np.mean([bool(r['malformed']) for r in ok]):.1%}")
+          f"nudges/episode {np.mean([r['nudges'] for r in recs]):.2f}   "
+          f"malformed tool calls: {np.mean([bool(r['malformed']) for r in recs]):.1%}")
     print(f"  tokens per episode summed over turns (a cost measure, NOT context length; see TRAJECTORY LENGTH): "
-          f"in {np.mean([r['input_tokens'] for r in ok]):,.0f} / out {np.mean([r['output_tokens'] for r in ok]):,.0f}   "
-          f"{np.mean([r['seconds'] for r in ok]):.0f}s per episode")
+          f"in {np.mean([r['input_tokens'] for r in recs]):,.0f} / out {np.mean([r['output_tokens'] for r in recs]):,.0f}   "
+          f"{np.mean([r['seconds'] for r in recs]):.0f}s per episode")
     print(f"  reward when submitted: {rw[done].mean() if done.any() else float('nan'):.3f}   "
           f"when not: {rw[~done].mean() if (~done).any() else float('nan'):.3f}")
 
     print("\nMETRICS (mean over rollouts)")
     for k in METRIC_KEYS:
-        v = [r["metrics"][k] for r in ok if r.get("metrics", {}).get(k) is not None]
+        v = [r["metrics"][k] for r in recs if r.get("metrics", {}).get(k) is not None]
         if v:
             print(f"  {k:36s} {np.mean(v):.3f}")
 
-    trajectory_report(ok)
+    trajectory_report(recs)
 
     groups: dict[int, list[dict]] = defaultdict(list)
-    for r in ok:
+    for r in recs:
         groups[r["gt_id"]].append(r)
     groups = {g: v for g, v in groups.items() if len(v) >= 2}
     if not groups:
@@ -372,7 +381,7 @@ def analyze(recs: list[dict], min_range: float, prompts_per_step: int) -> None:
     if informative.mean() < 0.3:
         print("  - few informative groups: RL will be sample-inefficient; raise K, raise temperature, or filter prompts")
     if all_zero.mean() > 0.25:
-        print("  - many all-zero groups: look at those transcripts (--keep-transcripts); format/tool-use failures "
+        print("  - many all-zero groups: look at those transcripts (the `messages` field); format/tool-use failures "
               "may call for a short SFT warm start or an easier prompt curriculum")
     if all_high.mean() > 0.25:
         print("  - many all-high groups: those prompts are solved; drop them from the training pool")
@@ -399,7 +408,9 @@ def main() -> None:
     ap.add_argument("--prompts-per-step", type=int, default=32, help="for the per-step estimate only")
     ap.add_argument("--exclude", default=None, metavar="JSON",
                     help="gt_ids to skip (scripts/find_unscorable.py output); also applied by --analyze-only")
-    ap.add_argument("--keep-transcripts", action="store_true", help="store full transcripts (large)")
+    ap.add_argument("--shard", default=None, metavar="I/N",
+                    help="run only instances I, I+N, ... of the shuffled list (Slurm array task I of N); "
+                         "write to a per-shard --out and merge the files afterwards")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--base-url", default=os.environ.get("SH_BASE_URL", "http://localhost:8000"))
     ap.add_argument("--token", default=os.environ.get("EPIC_SIM_SCORER_TOKEN", "dev-scorer-token-change-in-production"))
@@ -413,6 +424,9 @@ def main() -> None:
     args.out = args.out or f"results/reward_variance_{args.model}.jsonl"
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     sample_all(args)
+    if args.shard:
+        print(f"shard done; merge the shard files, then run --analyze-only on the result", flush=True)
+        return
     analyze([r for r in load(args.out) if r["gt_id"] not in exclude], args.min_range, args.prompts_per_step)
 
 

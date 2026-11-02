@@ -1,12 +1,19 @@
 import json
 import argparse
 import os
+import pandas as pd
 
-def process_file(file_path: str):
-    with open(file_path, "r") as f:
-        records = [json.loads(line) for line in f]
+def filter_records(records, threshold=0.95):
+    df = pd.DataFrame(records)
+    print("Reward Statistics:\n--------------------")
+    print(df['reward'].describe())
+
+    filt_df = df.loc[df['reward'] >= threshold]
+    print(f"Examples with reward >= {threshold}: {len(filt_df)}")
     
-    return [{"messages": r["messages"], "tools": r["tools"]} for r in records]
+    return filt_df.to_dict(orient='records')
+
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -21,8 +28,15 @@ if __name__ == "__main__":
             raise ValueError(f"Input files must be in .jsonl format, got {file_path}")
         elif not os.path.exists(file_path):
             raise FileNotFoundError(f"No file with path {file_path} exists.")
-        
         out_file = os.path.join(args.out_dir, os.path.basename(file_path).replace(".jsonl", ".json"))
-        convos = process_file(file_path)
+        
+        with open(file_path, "r") as f:
+            records = [json.loads(line) for line in f]
+        
+        records = filter_records(records)
+        convos = [{"messages": r["messages"], "tools": r["tools"]} for r in records]
+        
         with open(out_file, "w") as f:
             json.dump(convos, f, indent=2)
+
+

@@ -9,8 +9,7 @@ are called through eval.adapters (the same path eval/agents/runner.py uses).
         --split public --episodes 20 --out results/env_baseline.jsonl
 
 Episodes run sequentially (one model call in flight at a time). Finished episodes are
-also written to results/traces/<run_id>.jsonl (see eval/formatting.py). --episodes
-picks that many unique instances (a seeded shuffle of the split), and instances already
+also written to results/traces/<run_id>.jsonl (see eval/formatting.py). Instances already
 in that file are skipped, so an interrupted run can be rerun.
 """
 
@@ -120,7 +119,8 @@ def main() -> None:
     ap.add_argument("--model", required=True, choices=sorted(MODEL_REGISTRY))
     ap.add_argument("--task", default="patient_diagnosis", choices=TASKS)
     ap.add_argument("--split", default="public", choices=["public", "heldout", "train"])
-    ap.add_argument("--episodes", type=int, default=10, help="number of unique instances to run")
+    ap.add_argument("--num-examples", type=int, default=10, help="number of instances to run")
+    ap.add_argument("--offset", type=int, default=0, help="instance number to start at")
     ap.add_argument("--seed", type=int, default=0, help="seed for the instance shuffle")
     ap.add_argument("--budget", type=int, default=None, help="action budget (server default 40)")
     ap.add_argument("--base-url", default=os.environ.get("SH_BASE_URL", "http://localhost:8000"))
@@ -140,9 +140,10 @@ def main() -> None:
     with SyntheticHospitalEnv(args.base_url, scorer_token=args.token, budget=args.budget) as env:
         items = split_instances(env, args.task, args.split)
         #random.Random(args.seed).shuffle(items)
-        selected = items[:args.episodes]
+        num_examples = min(args.num_examples, len(items) - args.offset)
+        selected = items[args.offset : args.offset + num_examples]
         already = finished_gt_ids(trace_path)
-        todo = [(i, it["gt_id"]) for i, it in enumerate(selected) if it["gt_id"] not in already]
+        todo = [(i, it["gt_id"]) for i, it in enumerate(selected, start=args.offset) if it["gt_id"] not in already]
         error_count = 0
         print(f"{len(selected)} of {len(items)} instances selected; "
               f"{len(already)} already in {trace_path}, running {len(todo)}", flush=True)

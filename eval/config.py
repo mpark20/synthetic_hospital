@@ -73,13 +73,28 @@ MODEL_REGISTRY: dict[str, ModelConfig] = {
         extra={"max_tokens_param": "max_completion_tokens", "omit_temperature": True},
     ),
     # --- Open source (via vLLM) ---
-    "qwen3-4b": ModelConfig(
-        name="qwen3-4b",
+    "qwen3.5-4b": ModelConfig(
+        name="qwen3.5-4b",
         adapter_type=AdapterType.OPENAI_COMPATIBLE,
         base_url="http://localhost:30001/v1",
         api_key_env="",   # empty -> get_api_key returns "", no auth header
         model_id="Qwen/Qwen3.5-4B",  # must match --served-model-name
-        max_tokens=8192,
+        timeout_secs=600.0,
+    ),
+    "qwen3.5-4b-sft": ModelConfig(
+        name="qwen3.5-4b-sft",
+        adapter_type=AdapterType.OPENAI_COMPATIBLE,
+        base_url="http://localhost:30001/v1",
+        api_key_env="",   # empty -> get_api_key returns "", no auth header
+        model_id="/gscratch/scrubbed/parkmoll/llama_factory/qwen3.5-4b/full/sft",  # must match --served-model-name
+        timeout_secs=600.0,
+    ),
+    "qwen3.5-9b": ModelConfig(
+        name="qwen3.5-9b",
+        adapter_type=AdapterType.OPENAI_COMPATIBLE,
+        base_url="http://localhost:30001/v1",
+        api_key_env="",   # empty -> get_api_key returns "", no auth header
+        model_id="Qwen/Qwen3.5-9B",  # must match --served-model-name
         timeout_secs=600.0,
     ),
     # --- Proprietary (via OpenRouter) ---

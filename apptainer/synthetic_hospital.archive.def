@@ -1,0 +1,13 @@
+Bootstrap: docker-archive
+From: /mmfs1/home/parkmoll/code/advocate-project/synthetic_hospital/apptainer/synthetic_hospital.tar
+
+%environment
+    export PYTHONPATH=/app
+    export SH_STATE_DIR=/var/lib/synthetic-hospital
+    export PATH=/usr/lib/postgresql/bin:$PATH
+
+%runscript
+    exec /usr/local/bin/allinone.sh "$@"
+
+%startscript
+    exec /usr/local/bin/allinone.sh serve

@@ -2,7 +2,6 @@
 #SBATCH --job-name=qwen-sh
 #SBATCH --output=/gscratch/scrubbed/parkmoll/logs/%j.out
 #SBATCH --cpus-per-task=4
-#SBATCH --mem=48G
 #SBATCH --time=8:00:00
 #SBATCH --account kohlab
 #SBATCH --partition gpu-l40
@@ -18,8 +17,8 @@ TIMESTAMP=$(date +"%Y%m%d-%H%M%S")
 PROJECT_DIR="/mmfs1/home/parkmoll/code/advocate-project/synthetic_hospital"
 VLLM_PORT=30001
 VLLM_LOG="/gscratch/scrubbed/parkmoll/logs/vllm-server.log"
-VLLM_MODEL="Qwen/Qwen3.5-4B"
-export SH_MODEL_TAG="qwen3-4b"
+VLLM_MODEL="/gscratch/scrubbed/parkmoll/llama_factory/qwen3.5-4b/full/sft"
+export SH_MODEL_TAG="qwen3-4b-sft"
 
 SERVE_VLLM="${SERVE_VLLM:-0}"
 for arg in "$@"; do
@@ -38,17 +37,17 @@ if [ "$SERVE_VLLM" = "1" ]; then
 
     source /gscratch/scrubbed/parkmoll/virtual_envs/vllm_env/bin/activate
     echo "Starting vLLM on port $VLLM_PORT (model: $VLLM_MODEL, log: $VLLM_LOG)"
-    
+
     module load gcc
     module load cuda/13.4.2
 
     vllm serve $VLLM_MODEL \
         --port $VLLM_PORT \
-        --max-model-len 32768 \
-	--tensor-parallel-size 2 \
+        --max-model-len 65536 \
+        --tensor-parallel-size 1 \
         --enable-auto-tool-choice --tool-call-parser qwen3_coder \
         > $VLLM_LOG 2>&1 &
-    
+
     VLLM_PID=$!
 
     cleanup() {
@@ -63,7 +62,6 @@ if [ "$SERVE_VLLM" = "1" ]; then
         if ! kill -0 "$VLLM_PID" 2>/dev/null; then
             echo "vLLM died during startup. Last log lines:"
             tail -n 50 "$VLLM_LOG"
-            exit 1
         fi
         sleep 5
     done
@@ -88,15 +86,15 @@ apptainer run \
     --bind $PWD/data:/app/data synthetic_hospital.sif \
     sh -c '
         echo "Entering apptainer container..."
-	entrypoint.sh load
-
+	    entrypoint.sh load
+	
         echo "Starting server"
-        uvicorn epic_sim.app.main:app --host 127.0.0.1 --port 8000 > $SH_STATE_DIR/api.log 2>&1 &
+        uvicorn epic_sim.app.main:app --host 127.0.0.1 --port 8081 > $SH_STATE_DIR/api.log 2>&1 &
         APP_PID=$!
         trap "kill $APP_PID 2>/dev/null" EXIT
-
-	sleep 5
+	
+	    sleep 5
         echo "App is up (PID=$APP_PID)."
-	echo "Running agent eval (model: $SH_MODEL_TAG)"
-	python -m scripts.env_run --model $SH_MODEL_TAG --episodes 800 --budget 40 --split train
+        echo "Running agent eval (model: $SH_MODEL_TAG)"
+        python -m scripts.env_run --model $SH_MODEL_TAG --num-examples 100 --budget 40 --split heldout --base-url http://localhost:8081
     '
