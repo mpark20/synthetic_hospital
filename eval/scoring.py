@@ -457,6 +457,10 @@ def _compute_patient_diagnosis_metrics(predictions: list[dict], ground_truths: l
 
         pred_codes = []
         pred_acuities = []
+        # Models occasionally submit bare strings instead of {icd10, name, acuity} dicts;
+        # drop them rather than crash the scorer.
+        pred_active = [d for d in pred_active if isinstance(d, dict)]
+        pred_chronic = [d for d in pred_chronic if isinstance(d, dict)]
         for dx in pred_active:
             pred_codes.append(dx.get("icd10", ""))
             pred_acuities.append(_normalize_acuity(dx.get("acuity", "")) or "acute")

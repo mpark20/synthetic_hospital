@@ -183,7 +183,8 @@ def sample_all(args) -> None:
     if exclude:
         print(f"excluded {n_all - len(items)} of {n_all} instances using {args.exclude}", flush=True)
     random.Random(args.seed).shuffle(items)
-    items = items[:args.instances]
+    if args.instances:
+        items = items[:args.instances]
     if args.shard:
         i, n = parse_shard(args.shard)
         items = items[i::n]     # whole instances, so each group of K samples stays in one shard
@@ -398,7 +399,7 @@ def main() -> None:
     ap.add_argument("--model-url", default=None, help="override the registry entry's OpenAI-compatible base_url")
     ap.add_argument("--model-id", default=None, help="override the served model name")
     ap.add_argument("--split", default="train", choices=["public", "heldout", "train"])
-    ap.add_argument("--instances", type=int, default=100)
+    ap.add_argument("--instances", type=int, default=None)
     ap.add_argument("--samples", type=int, default=8, help="K rollouts per instance (your GRPO group size)")
     ap.add_argument("--temperature", type=float, default=1.0)
     ap.add_argument("--budget", type=int, default=None, help="action budget (server default 40)")

@@ -21,6 +21,12 @@ class ScoreRequest(BaseModel):
         default=None,
         description="Optional; take the reward from this metric instead of the task's primary metric",
     )
+    resolve_icd10_from_name: bool = Field(
+        default=False,
+        description="Optional, patient_diagnosis only: replace ICD-10 codes that clearly do not "
+                    "describe their diagnosis name (lexical match against SNOMED/ICD-10 "
+                    "descriptions) before scoring. Off by default.",
+    )
 
 
 class ScoreResponse(BaseModel):

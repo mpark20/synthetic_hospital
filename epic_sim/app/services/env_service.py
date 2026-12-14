@@ -42,9 +42,6 @@ from eval.tasks.patient_diagnosis import normalize_problem_list
 OUTCOME_SECTIONS = {"assessment", "plan"}
 SUBMIT_TOOLS = {"submit_diagnosis", "submit_summary", "submit_pre_read", "submit_rankings"}
 MAX_OBS_CHARS = 8000
-# Env-only: replace an ICD-10 code that clearly does not describe the diagnosis name given.
-RESOLVE_ICD10_FROM_NAME = False
-print(f"RESOLVE_ICD10_FROM_NAME={RESOLVE_ICD10_FROM_NAME}")
 
 TASK_KEYS = {
     "patient_diagnosis": ("active_diagnoses", "chronic_conditions"),
@@ -193,19 +190,21 @@ def render(obs) -> str:
     return text
 
 
-def normalize_submission(task: str, obj) -> dict | None:
+def normalize_submission(task: str, obj, resolve_from_name: bool = False) -> dict | None:
     """Coerce submit-tool arguments into the scorer's schema (paper harness rules).
 
     For patient_diagnosis the problem list also gets the harness's parse-time
-    normalization (ICD-10 validation/correction, acuity, dedup) plus name-based
-    code resolution.
+    normalization (ICD-10 validation/correction, acuity, dedup). With
+    `resolve_from_name`, an ICD-10 code that clearly does not describe its diagnosis
+    name is also replaced. The env itself never sets it (default off); callers that
+    want it, e.g. the rollout agent's A/B, pass it explicitly.
     """
     pred = _coerce_submission(task, obj)
     if pred is not None and task == "patient_diagnosis":
         active, chronic = normalize_problem_list(
             pred.get("active_diagnoses"),
             pred.get("chronic_conditions"),
-            resolve_from_name=RESOLVE_ICD10_FROM_NAME
+            resolve_from_name=resolve_from_name,
         )
         pred = {"active_diagnoses": active, "chronic_conditions": chronic}
     return pred

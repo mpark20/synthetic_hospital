@@ -14,7 +14,7 @@ rewards the policy for gaming the normalizer. The cause is recorded per instance
 
 The file is read by scripts/reward_variance.py (--exclude data/rl_exclude.json) and is meant for
 the RL training loader too. Evaluation splits keep these instances; only the training pool drops them.
-Restart the env server after changing RESOLVE_ICD10_FROM_NAME or the ICD table, then rerun this.
+Restart the env server after changing the ICD table, then rerun this.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def diagnose(oracle: dict) -> list[str]:
     """Why a perfect answer may lose entries in the submit path (empty list: nothing found)."""
     dx = list(oracle.get("active_diagnoses", [])) + list(oracle.get("chronic_conditions", []))
     causes = []
-    # resolve_from_name is deliberately off here: it mirrors RESOLVE_ICD10_FROM_NAME = False.
+    # resolve_from_name is deliberately off here: it mirrors the env's normalize_submission default.
     active, chronic = normalize_problem_list(oracle.get("active_diagnoses"), oracle.get("chronic_conditions"),
                                              resolve_from_name=False)
     if len(active) + len(chronic) < len(dx):

@@ -118,8 +118,12 @@ def _primary_for(task: str, gt: dict, metrics: dict) -> str:
 
 
 def score_submission(conn, gt_id: int, prediction: dict, task: str | None = None,
-                     reward_metric: str | None = None) -> dict:
+                     reward_metric: str | None = None, resolve_icd10_from_name: bool = False) -> dict:
     """Score `prediction` against instance `gt_id`.
+
+    `resolve_icd10_from_name` (patient_diagnosis only) first replaces any ICD-10 code that
+    clearly does not describe its stated diagnosis name, via lexical match against the
+    SNOMED / ICD-10 descriptions (see eval.icd10_validator.resolve_icd10).
 
     Returns a dict with the instance identifiers, the reward, the name of the
     metric the reward was taken from, and every metric the scorer computed.
@@ -134,6 +138,12 @@ def score_submission(conn, gt_id: int, prediction: dict, task: str | None = None
     gt = _attach_context(conn, inst)
     if not isinstance(prediction, dict):
         prediction = {}
+    if resolve_icd10_from_name and inst["task"] == "patient_diagnosis":
+        from eval.tasks.patient_diagnosis import normalize_problem_list
+        active, chronic = normalize_problem_list(
+            prediction.get("active_diagnoses"), prediction.get("chronic_conditions"),
+            resolve_from_name=True)
+        prediction = {**prediction, "active_diagnoses": active, "chronic_conditions": chronic}
     kwargs: dict[str, Any] = {}
     if inst["task"] == "imaging_indication":
         from eval.imaging_concepts import ConceptExtractor

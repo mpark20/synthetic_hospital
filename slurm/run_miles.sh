@@ -55,7 +55,7 @@ module load apptainer
 module load cuda
 module load gcc
 
-mkdir -p "$$MILES_TMPDIR/outputs" "$HF_CACHE" "$SH_DIR/sh-state" "$SH_DIR/logs" "$SH_DIR/results" "$(dirname "$ENV_LOG")"
+mkdir -p "$MILES_TMPDIR/outputs" "$HF_CACHE" "$SH_DIR/sh-state" "$SH_DIR/logs" "$SH_DIR/results" "$(dirname "$ENV_LOG")"
 
 for f in "$MILES_SIF" "$SH_DIR/synthetic_hospital.sif" "$MILES_TMPDIR/models/Qwen3.5-4B"; do
     [ -e "$f" ] || { echo "Missing: $f"; exit 1; }
@@ -90,7 +90,6 @@ ENV_PID=$!
 cleanup() {
     echo "Stopping environment server (PID=$ENV_PID)"
     kill "$ENV_PID" 2>/dev/null
-    wait "$ENV_PID" 2>/dev/null
 }
 trap cleanup EXIT TERM INT
 

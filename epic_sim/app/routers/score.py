@@ -98,7 +98,8 @@ def scoring_instances(
 def _score_or_raise(conn, req: ScoreRequest) -> ScoreResponse:
     try:
         result = score_submission(conn, req.gt_id, req.prediction, task=req.task,
-                                  reward_metric=req.reward_metric)
+                                  reward_metric=req.reward_metric,
+                                  resolve_icd10_from_name=req.resolve_icd10_from_name)
     except InstanceNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
     except TaskMismatch as exc:
